@@ -20,7 +20,9 @@ struct ContentView: View {
     @State private var names: [Slot: String] = [:]
     @State private var password = ""
     @State private var remember = true
-    @State private var bundleId = "", name = "", version = ""
+    @State private var bundleId = ""
+    @State private var name = ""
+    @State private var version = ""
     @State private var busy = false
     @State private var result: SignResult?
     @State private var showImporter = false
