@@ -1,6 +1,19 @@
 import SwiftUI
 
-enum Slot: String {
+// MARK: - Theme
+
+enum Theme {
+    static let bg = Color(red: 0.03, green: 0.04, blue: 0.09)
+    static let blue = Color(red: 0.25, green: 0.55, blue: 1.0)
+    static let violet = Color(red: 0.55, green: 0.33, blue: 1.0)
+    static let pink = Color(red: 1.0, green: 0.35, blue: 0.75)
+    static let mint = Color(red: 0.2, green: 0.9, blue: 0.6)
+    static let accent = LinearGradient(colors: [blue, violet], startPoint: .leading, endPoint: .trailing)
+    static let stroke = LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.03)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+}
+
+enum Slot: String, CaseIterable {
     case ipa, cert, prov
     var ext: String {
         switch self { case .ipa: return "ipa"; case .cert: return "p12"; case .prov: return "mobileprovision" }
@@ -9,12 +22,21 @@ enum Slot: String {
         switch self { case .ipa: return "App"; case .cert: return "Certificate"; case .prov: return "Profile" }
     }
     var hint: String {
-        switch self { case .ipa: return "Choose an .ipa"; case .cert: return "Choose a .p12"; case .prov: return "Choose a .mobileprovision" }
+        switch self { case .ipa: return "Tap to choose an .ipa"; case .cert: return ".p12"; case .prov: return ".mobileprovision" }
     }
     var icon: String {
-        switch self { case .ipa: return "app.gift"; case .cert: return "key"; case .prov: return "doc.text" }
+        switch self { case .ipa: return "shippingbox.fill"; case .cert: return "key.fill"; case .prov: return "person.text.rectangle.fill" }
+    }
+    var colors: [Color] {
+        switch self {
+        case .ipa: return [Theme.blue, Theme.violet]
+        case .cert: return [Color.orange, Theme.pink]
+        case .prov: return [Theme.mint, Theme.blue]
+        }
     }
 }
+
+// MARK: - Root view
 
 struct ContentView: View {
     @State private var names: [Slot: String] = [:]
@@ -23,72 +45,41 @@ struct ContentView: View {
     @State private var bundleId = ""
     @State private var name = ""
     @State private var version = ""
+    @State private var showOptions = false
+    @State private var showLog = false
     @State private var busy = false
     @State private var result: SignResult?
     @State private var error: String?
 
-    private var ready: Bool { names[.ipa] != nil && names[.cert] != nil && names[.prov] != nil && !busy }
+    private var hasApp: Bool { names[.ipa] != nil }
+    private var hasIdentity: Bool { names[.cert] != nil && names[.prov] != nil }
+    private var ready: Bool { hasApp && hasIdentity && !busy }
+    private var step: Int { result?.ok == true ? 3 : (hasApp && hasIdentity ? 2 : (hasApp || hasIdentity ? 1 : 0)) }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    card("1  App") { fileRow(.ipa) }
-                    card("2  Certificate & profile") {
-                        fileRow(.cert)
-                        fileRow(.prov)
-                        SecureField("Certificate password", text: $password)
-                            .padding(12)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-                        Toggle("Remember on this device", isOn: $remember).font(.subheadline)
-                        if names[.cert] != nil && names[.prov] != nil {
-                            Text("Certificate and profile are saved. Tap a row to replace.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    DisclosureGroup("Optional changes") {
-                        VStack(spacing: 10) {
-                            field("Bundle ID", $bundleId)
-                            field("Display name", $name)
-                            field("Version", $version)
-                        }.padding(.top, 8)
-                    }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-
-                    Button(action: sign) {
-                        HStack {
-                            if busy { ProgressView().tint(.white) }
-                            Text(busy ? "Signing…" : "Sign IPA").bold()
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(!ready)
-
-                    if let r = result { resultView(r) }
+        ZStack {
+            AuroraBackground()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    header
+                    StepBar(step: step)
+                    if let e = error { errorBanner(e) }
+                    appCard
+                    identityCard
+                    optionsCard
+                    signButton
+                    if let r = result { resultCard(r) }
+                    Text("Signed on-device · nothing leaves your phone")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.35)).padding(.top, 4)
                 }
-                .padding()
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("IPA Signer")
-            .safeAreaInset(edge: .top) {
-                if let e = error {
-                    HStack(alignment: .top) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(e).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { error = nil } label: { Image(systemName: "xmark") }
-                    }
-                    .foregroundStyle(.white).padding(12)
-                    .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal)
-                }
+                .padding(.horizontal, 18).padding(.bottom, 30)
             }
         }
+        .preferredColorScheme(.dark)
         .onAppear(perform: restore)
         .onOpenURL { url in
-            // Files shared to the app via "Open in" / share sheet
             let ext = url.pathExtension.lowercased()
-            guard let slot = [Slot.ipa, .cert, .prov].first(where: { $0.ext == ext }) else {
+            guard let slot = Slot.allCases.first(where: { $0.ext == ext }) else {
                 error = "Unsupported file: \(url.lastPathComponent)"
                 return
             }
@@ -96,68 +87,184 @@ struct ContentView: View {
         }
     }
 
-    // MARK: pieces
-    func card<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
-            content()
+    // MARK: Sections
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Theme.accent)
+                    .frame(width: 54, height: 54)
+                    .shadow(color: Theme.violet.opacity(0.6), radius: 16)
+                Image(systemName: "signature").font(.system(size: 24, weight: .bold)).foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("IPA Signer").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                Text("Sign any app, right on your iPhone").font(.subheadline).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.top, 24)
     }
 
-    func field(_ label: String, _ text: Binding<String>) -> some View {
-        TextField(label, text: text)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .padding(12)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+    private var appCard: some View {
+        GlassCard {
+            SectionLabel(number: 1, title: "Choose app", done: hasApp)
+            FileTile(slot: .ipa, name: names[.ipa], large: true) { pick(.ipa) }
+        }
     }
 
-    func fileRow(_ slot: Slot) -> some View {
-        Button {
-            error = nil
-            DocPicker.shared.present { url in importFile(url, into: slot) }
-        } label: {
+    private var identityCard: some View {
+        GlassCard {
+            SectionLabel(number: 2, title: "Signing identity", done: hasIdentity)
             HStack(spacing: 12) {
-                Image(systemName: names[slot] == nil ? slot.icon : "checkmark.circle.fill")
-                    .foregroundStyle(names[slot] == nil ? Color.secondary : Color.green).frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(slot.title).font(.subheadline).foregroundStyle(.secondary)
-                    Text(names[slot] ?? slot.hint).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                FileTile(slot: .cert, name: names[.cert]) { pick(.cert) }
+                FileTile(slot: .prov, name: names[.prov]) { pick(.prov) }
             }
-            .padding(12)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 10) {
+                Image(systemName: "lock.fill").foregroundStyle(.white.opacity(0.45))
+                SecureField("", text: $password, prompt: Text("Certificate password").foregroundColor(.white.opacity(0.35)))
+                    .foregroundStyle(.white)
+            }
+            .padding(14)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08)))
+
+            Toggle(isOn: $remember) {
+                Label(hasIdentity ? "Saved on this device" : "Remember on this device",
+                      systemImage: hasIdentity && remember ? "checkmark.shield.fill" : "shield")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+            }
+            .tint(Theme.violet)
         }
-        .buttonStyle(.plain)
     }
 
-    func resultView(_ r: SignResult) -> some View {
-        VStack(spacing: 12) {
-            if let url = r.output {
-                Label("Signed successfully", systemImage: "checkmark.seal.fill")
-                    .foregroundStyle(.green).font(.headline)
-                ShareLink(item: url) {
-                    Label("Share / Save signed IPA", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+    private var optionsCard: some View {
+        GlassCard {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showOptions.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(Theme.accent)
+                    Text("Customize").font(.headline).foregroundStyle(.white)
+                    Text("optional").font(.caption).foregroundStyle(.white.opacity(0.4))
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .foregroundStyle(.white.opacity(0.5))
+                        .rotationEffect(.degrees(showOptions ? 180 : 0))
                 }
-                .buttonStyle(.borderedProminent).tint(.green).controlSize(.large)
-                Text("Also saved in Files > IPA Signer > Signed").font(.footnote).foregroundStyle(.secondary)
-            } else {
-                Label("Signing failed", systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.headline)
+                .contentShape(Rectangle())
             }
-            if !r.log.isEmpty {
-                Text(r.log).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            .buttonStyle(.plain)
+
+            if showOptions {
+                VStack(spacing: 10) {
+                    GlassField(icon: "number", placeholder: "Bundle ID", text: $bundleId)
+                    GlassField(icon: "textformat", placeholder: "Display name", text: $name)
+                    GlassField(icon: "tag", placeholder: "Version", text: $version)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: logic
+    private var signButton: some View {
+        Button(action: sign) {
+            HStack(spacing: 10) {
+                if busy {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "wand.and.stars")
+                }
+                Text(busy ? "Signing…" : "Sign IPA").font(.system(size: 18, weight: .bold, design: .rounded))
+            }
+            .foregroundStyle(.white.opacity(ready || busy ? 1 : 0.4))
+            .frame(maxWidth: .infinity).frame(height: 60)
+            .background {
+                if ready || busy {
+                    Capsule().fill(LinearGradient(colors: [Theme.blue, Theme.violet, Theme.pink],
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .shadow(color: Theme.violet.opacity(0.7), radius: 20, y: 6)
+                        .overlay(Shimmer(active: busy).clipShape(Capsule()))
+                } else {
+                    Capsule().fill(Color.white.opacity(0.07))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.08)))
+                }
+            }
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!ready)
+        .animation(.easeInOut(duration: 0.25), value: ready)
+    }
+
+    private func resultCard(_ r: SignResult) -> some View {
+        GlassCard(glow: r.ok ? Theme.mint : .red) {
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle().fill((r.ok ? Theme.mint : Color.red).opacity(0.18)).frame(width: 74, height: 74)
+                    Image(systemName: r.ok ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                        .font(.system(size: 38)).foregroundStyle(r.ok ? Theme.mint : .red)
+                }
+                Text(r.ok ? "Signed & ready" : "Signing failed")
+                    .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(.white)
+
+                if let url = r.output {
+                    Text(url.lastPathComponent).font(.footnote).foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1).truncationMode(.middle)
+                    ShareLink(item: url) {
+                        Label("Share / Install", systemImage: "square.and.arrow.up")
+                            .font(.headline).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .background(Theme.mint, in: Capsule())
+                    }
+                    Text("Also in Files › IPA Signer › Signed").font(.caption).foregroundStyle(.white.opacity(0.4))
+                }
+
+                if !r.log.isEmpty {
+                    Button {
+                        withAnimation { showLog.toggle() }
+                    } label: {
+                        Label(showLog ? "Hide log" : "Show log", systemImage: "terminal")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                    }
+                    if showLog || !r.ok {
+                        ScrollView {
+                            Text(r.log).font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.65))
+                                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                        }
+                        .frame(maxHeight: 220)
+                        .padding(12)
+                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .transition(.scale(scale: 0.95).combined(with: .opacity))
+    }
+
+    private func errorBanner(_ e: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text(e).font(.footnote).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation { error = nil } } label: {
+                Image(systemName: "xmark").foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(14)
+        .background(Color.red.opacity(0.25), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.red.opacity(0.5)))
+    }
+
+    // MARK: Logic
+
     func dest(_ s: Slot) -> URL { Signer.inputs.appendingPathComponent("\(s.rawValue).\(s.ext)") }
+
+    func pick(_ slot: Slot) {
+        error = nil
+        DocPicker.shared.present { url in importFile(url, into: slot) }
+    }
 
     func restore() {
         for s in [Slot.cert, .prov] where FileManager.default.fileExists(atPath: dest(s).path) {
@@ -177,8 +284,10 @@ struct ContentView: View {
         try? FileManager.default.removeItem(at: d)
         do {
             try FileManager.default.copyItem(at: url, to: d)
-            names[target] = url.lastPathComponent
-            result = nil
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+                names[target] = url.lastPathComponent
+                result = nil
+            }
             UserDefaults.standard.set(url.lastPathComponent, forKey: "name-\(target.rawValue)")
             if target == .ipa {
                 UserDefaults.standard.set(url.deletingPathExtension().lastPathComponent, forKey: "ipa-base")
@@ -189,10 +298,8 @@ struct ContentView: View {
     }
 
     func sign() {
-        busy = true
-        result = nil
+        withAnimation { busy = true; result = nil; showLog = false }
         if remember { Keychain.save(password) } else { Keychain.clear() }
-        // zsign names nothing itself, but we name the output after the original IPA
         let base = UserDefaults.standard.string(forKey: "ipa-base") ?? "app"
         let ipa = Signer.inputs.appendingPathComponent("\(base).ipa")
         try? FileManager.default.removeItem(at: ipa)
@@ -205,10 +312,190 @@ struct ContentView: View {
             let r = Signer.run(req)
             try? FileManager.default.removeItem(at: ipa)
             await MainActor.run {
-                result = r
-                busy = false
-                names[.ipa] = nil
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+                    result = r
+                    busy = false
+                    names[.ipa] = nil
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(r.ok ? .success : .error)
             }
         }
+    }
+}
+
+// MARK: - Components
+
+struct AuroraBackground: View {
+    @State private var move = false
+    var body: some View {
+        ZStack {
+            Theme.bg
+            Circle().fill(Theme.blue).frame(width: 340).blur(radius: 120)
+                .offset(x: move ? -120 : -60, y: move ? -320 : -260)
+            Circle().fill(Theme.violet).frame(width: 300).blur(radius: 120)
+                .offset(x: move ? 150 : 90, y: move ? -120 : -40)
+            Circle().fill(Theme.pink.opacity(0.7)).frame(width: 260).blur(radius: 130)
+                .offset(x: move ? -80 : 40, y: move ? 360 : 300)
+        }
+        .opacity(0.55)
+        .ignoresSafeArea()
+        .onAppear {
+            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { move = true }
+        }
+    }
+}
+
+struct GlassCard<Content: View>: View {
+    var glow: Color? = nil
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) { content }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            .shadow(color: (glow ?? .black).opacity(glow == nil ? 0.3 : 0.35), radius: glow == nil ? 12 : 24, y: 8)
+    }
+}
+
+struct SectionLabel: View {
+    let number: Int
+    let title: String
+    let done: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(done ? AnyShapeStyle(Theme.mint) : AnyShapeStyle(Color.white.opacity(0.1)))
+                    .frame(width: 26, height: 26)
+                if done {
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(.black)
+                } else {
+                    Text("\(number)").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            Text(title).font(.headline).foregroundStyle(.white)
+            Spacer()
+        }
+    }
+}
+
+struct FileTile: View {
+    let slot: Slot
+    let name: String?
+    var large = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if large {
+                    HStack(spacing: 14) { badge; text; Spacer(); trailing }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack { badge; Spacer(); trailing }
+                        text
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(name == nil ? 0.04 : 0.08),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(name == nil ? AnyShapeStyle(Color.white.opacity(0.15))
+                                              : AnyShapeStyle(LinearGradient(colors: slot.colors, startPoint: .topLeading, endPoint: .bottomTrailing)),
+                                  style: StrokeStyle(lineWidth: name == nil ? 1 : 1.5, dash: name == nil ? [6, 5] : []))
+            )
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var badge: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: slot.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 42, height: 42)
+                .shadow(color: slot.colors[0].opacity(0.5), radius: 8)
+            Image(systemName: slot.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+        }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(slot.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            Text(name ?? slot.hint).font(.caption).foregroundStyle(.white.opacity(name == nil ? 0.4 : 0.65))
+                .lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    private var trailing: some View {
+        Image(systemName: name == nil ? "plus.circle.fill" : "checkmark.circle.fill")
+            .font(.system(size: 20))
+            .foregroundStyle(name == nil ? Color.white.opacity(0.3) : Theme.mint)
+    }
+}
+
+struct GlassField: View {
+    let icon: String
+    let placeholder: String
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.white.opacity(0.45)).frame(width: 18)
+            TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.white.opacity(0.35)))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .foregroundStyle(.white)
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08)))
+    }
+}
+
+struct StepBar: View {
+    let step: Int
+    private let labels = ["App", "Identity", "Sign", "Done"]
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<4, id: \.self) { i in
+                VStack(spacing: 6) {
+                    Capsule()
+                        .fill(i <= step ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.1)))
+                        .frame(height: 5)
+                        .shadow(color: i <= step ? Theme.violet.opacity(0.6) : .clear, radius: 6)
+                    Text(labels[i]).font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(i <= step ? 0.85 : 0.35))
+                }
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: step)
+    }
+}
+
+struct Shimmer: View {
+    let active: Bool
+    @State private var phase: CGFloat = -1
+    var body: some View {
+        GeometryReader { geo in
+            if active {
+                LinearGradient(colors: [.clear, .white.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: geo.size.width * 0.4)
+                    .offset(x: phase * geo.size.width * 1.4)
+                    .onAppear {
+                        phase = -0.5
+                        withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { phase = 1 }
+                    }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
