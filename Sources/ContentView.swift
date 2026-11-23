@@ -25,8 +25,6 @@ struct ContentView: View {
     @State private var version = ""
     @State private var busy = false
     @State private var result: SignResult?
-    @State private var showImporter = false
-    @State private var target: Slot = .ipa
     @State private var error: String?
 
     private var ready: Bool { names[.ipa] != nil && names[.cert] != nil && names[.prov] != nil && !busy }
@@ -73,12 +71,29 @@ struct ContentView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("IPA Signer")
-            .alert("Error", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK") { error = nil }
-            } message: { Text(error ?? "") }
+            .safeAreaInset(edge: .top) {
+                if let e = error {
+                    HStack(alignment: .top) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(e).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                        Button { error = nil } label: { Image(systemName: "xmark") }
+                    }
+                    .foregroundStyle(.white).padding(12)
+                    .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal)
+                }
+            }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item, .data]) { res in handleImport(res) }
         .onAppear(perform: restore)
+        .onOpenURL { url in
+            // Files shared to the app via "Open in" / share sheet
+            let ext = url.pathExtension.lowercased()
+            guard let slot = [Slot.ipa, .cert, .prov].first(where: { $0.ext == ext }) else {
+                error = "Unsupported file: \(url.lastPathComponent)"
+                return
+            }
+            importFile(url, into: slot)
+        }
     }
 
     // MARK: pieces
@@ -99,7 +114,10 @@ struct ContentView: View {
     }
 
     func fileRow(_ slot: Slot) -> some View {
-        Button { target = slot; showImporter = true } label: {
+        Button {
+            error = nil
+            DocPicker.shared.present { url in importFile(url, into: slot) }
+        } label: {
             HStack(spacing: 12) {
                 Image(systemName: names[slot] == nil ? slot.icon : "checkmark.circle.fill")
                     .foregroundStyle(names[slot] == nil ? Color.secondary : Color.green).frame(width: 24)
@@ -148,16 +166,9 @@ struct ContentView: View {
         if password.isEmpty { password = Keychain.load() }
     }
 
-    func handleImport(_ res: Result<URL, Error>) {
-        let url: URL
-        switch res {
-        case .success(let u): url = u
-        case .failure(let e):
-            error = "Couldn't open file: \(e.localizedDescription)"
-            return
-        }
+    func importFile(_ url: URL, into target: Slot) {
         guard url.pathExtension.lowercased() == target.ext else {
-            error = "Please choose a .\(target.ext) file."
+            error = "That was \(url.lastPathComponent). Please choose a .\(target.ext) file."
             return
         }
         let scoped = url.startAccessingSecurityScopedResource()
@@ -167,12 +178,13 @@ struct ContentView: View {
         do {
             try FileManager.default.copyItem(at: url, to: d)
             names[target] = url.lastPathComponent
+            result = nil
             UserDefaults.standard.set(url.lastPathComponent, forKey: "name-\(target.rawValue)")
             if target == .ipa {
                 UserDefaults.standard.set(url.deletingPathExtension().lastPathComponent, forKey: "ipa-base")
             }
         } catch {
-            self.error = error.localizedDescription
+            self.error = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)"
         }
     }
 

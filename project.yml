@@ -23,6 +23,10 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Signing files
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.data, public.item]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ipasigner.app
