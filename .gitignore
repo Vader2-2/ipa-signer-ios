@@ -1,0 +1,4 @@
+ZSignSrc/
+openssl-*/
+build/
+*.xcodeproj
