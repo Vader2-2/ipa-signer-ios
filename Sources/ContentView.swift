@@ -43,6 +43,10 @@ struct ContentView: View {
                             .padding(12)
                             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
                         Toggle("Remember on this device", isOn: $remember).font(.subheadline)
+                        if names[.cert] != nil && names[.prov] != nil {
+                            Text("Certificate and profile are saved. Tap a row to replace.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                     DisclosureGroup("Optional changes") {
                         VStack(spacing: 10) {
@@ -73,7 +77,7 @@ struct ContentView: View {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { res in handleImport(res) }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item, .data]) { res in handleImport(res) }
         .onAppear(perform: restore)
     }
 
@@ -145,7 +149,13 @@ struct ContentView: View {
     }
 
     func handleImport(_ res: Result<URL, Error>) {
-        guard case .success(let url) = res else { return }
+        let url: URL
+        switch res {
+        case .success(let u): url = u
+        case .failure(let e):
+            error = "Couldn't open file: \(e.localizedDescription)"
+            return
+        }
         guard url.pathExtension.lowercased() == target.ext else {
             error = "Please choose a .\(target.ext) file."
             return
