@@ -50,6 +50,7 @@ struct ContentView: View {
     @State private var busy = false
     @State private var result: SignResult?
     @State private var error: String?
+    @ObservedObject private var installer = Installer.shared
 
     private var hasApp: Bool { names[.ipa] != nil }
     private var hasIdentity: Bool { names[.cert] != nil && names[.prov] != nil }
@@ -211,11 +212,31 @@ struct ContentView: View {
                 if let url = r.output {
                     Text(url.lastPathComponent).font(.footnote).foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1).truncationMode(.middle)
+                    Button {
+                        installer.install(ipa: url, bundleId: r.bundleId, name: r.appName, version: r.version)
+                    } label: {
+                        HStack(spacing: 8) {
+                            if installer.active { ProgressView().tint(.black) } else { Image(systemName: "arrow.down.app.fill") }
+                            Text(installer.active ? "Installing…" : "Install").font(.headline)
+                        }
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .background(Theme.mint, in: Capsule())
+                        .shadow(color: Theme.mint.opacity(0.5), radius: 14, y: 4)
+                    }
+                    .buttonStyle(PressStyle())
+
+                    if !installer.status.isEmpty {
+                        Text(installer.status).font(.footnote.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+                    }
+
                     ShareLink(item: url) {
-                        Label("Share / Install", systemImage: "square.and.arrow.up")
-                            .font(.headline).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity).frame(height: 50)
-                            .background(Theme.mint, in: Capsule())
+                        Label("Share", systemImage: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.12)))
                     }
                     Text("Also in Files › IPA Signer › Signed").font(.caption).foregroundStyle(.white.opacity(0.4))
                 }
@@ -299,6 +320,8 @@ struct ContentView: View {
 
     func sign() {
         withAnimation { busy = true; result = nil; showLog = false }
+        installer.stop()
+        installer.status = ""
         if remember { Keychain.save(password) } else { Keychain.clear() }
         let base = UserDefaults.standard.string(forKey: "ipa-base") ?? "app"
         let ipa = Signer.inputs.appendingPathComponent("\(base).ipa")

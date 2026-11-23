@@ -6,7 +6,14 @@ struct SignRequest {
     var password: String, bundleId: String, name: String, version: String
 }
 
-struct SignResult { var ok: Bool; var log: String; var output: URL? }
+struct SignResult {
+    var ok: Bool
+    var log: String
+    var output: URL?
+    var appName = ""
+    var bundleId = ""
+    var version = ""
+}
 
 enum Signer {
     static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -55,7 +62,18 @@ enum Signer {
         if !r.password.isEmpty { log = log.replacingOccurrences(of: r.password, with: "••••") }
         log = log.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
         let ok = code == 0 && fm.fileExists(atPath: out.path)
-        return SignResult(ok: ok, log: log.trimmingCharacters(in: .whitespacesAndNewlines), output: ok ? out : nil)
+        var res = SignResult(ok: ok, log: log.trimmingCharacters(in: .whitespacesAndNewlines), output: ok ? out : nil)
+        // zsign prints the final values as ">>> AppName: \tX" etc.
+        func value(_ key: String) -> String {
+            for line in log.components(separatedBy: "\n").reversed() where line.hasPrefix(">>> \(key):") && !line.contains("->") {
+                return line.dropFirst(key.count + 5).trimmingCharacters(in: .whitespaces)
+            }
+            return ""
+        }
+        res.appName = value("AppName")
+        res.bundleId = value("BundleId")
+        res.version = value("Version")
+        return res
     }
 }
 
