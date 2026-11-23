@@ -15,7 +15,7 @@ jobs:
         run: |
           curl -sL https://github.com/openssl/openssl/releases/download/openssl-3.3.2/openssl-3.3.2.tar.gz | tar xz
           cd openssl-3.3.2
-          ./Configure ios64-xcrun no-shared no-tests no-apps no-async no-engine no-ui-console \
+          ./Configure ios64-xcrun no-shared no-tests no-apps no-async no-engine no-ui-console no-module enable-legacy \
             -mios-version-min=16.0 --prefix="$GITHUB_WORKSPACE/openssl-ios"
           make -j4 build_libs
           make install_dev
