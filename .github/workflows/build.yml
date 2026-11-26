@@ -20,6 +20,14 @@ jobs:
           make -j4 build_libs
           make install_dev
 
+      - name: Draw app icon
+        run: swift tools/make_icon.swift Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
       - name: Generate Xcode project
         run: brew install xcodegen && xcodegen generate
 

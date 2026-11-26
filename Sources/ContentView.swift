@@ -341,6 +341,10 @@ struct ContentView: View {
                     names[.ipa] = nil
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(r.ok ? .success : .error)
+                // Go straight to the install prompt once signing succeeds
+                if r.ok, let url = r.output {
+                    installer.install(ipa: url, bundleId: r.bundleId, name: r.appName, version: r.version)
+                }
             }
         }
     }
