@@ -46,6 +46,7 @@ struct ContentView: View {
     @State private var name = ""
     @State private var version = ""
     @State private var showOptions = false
+    @State private var original = AppInfo()
     @State private var showLog = false
     @State private var busy = false
     @State private var result: SignResult?
@@ -312,6 +313,13 @@ struct ContentView: View {
             UserDefaults.standard.set(url.lastPathComponent, forKey: "name-\(target.rawValue)")
             if target == .ipa {
                 UserDefaults.standard.set(url.deletingPathExtension().lastPathComponent, forKey: "ipa-base")
+                // Show the app's current bundle ID, name and version, ready to edit
+                let info = AppInfo.read(from: d) ?? AppInfo()
+                original = info
+                bundleId = info.bundleId
+                name = info.name
+                version = info.version
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showOptions = true }
             }
         } catch {
             self.error = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)"
@@ -327,10 +335,15 @@ struct ContentView: View {
         let ipa = Signer.inputs.appendingPathComponent("\(base).ipa")
         try? FileManager.default.removeItem(at: ipa)
         try? FileManager.default.moveItem(at: dest(.ipa), to: ipa)
+        // Only send fields the user actually changed
+        func changed(_ v: String, _ orig: String) -> String {
+            let t = v.trimmingCharacters(in: .whitespaces)
+            return t == orig ? "" : t
+        }
         let req = SignRequest(ipa: ipa, p12: dest(.cert), prov: dest(.prov), password: password,
-                              bundleId: bundleId.trimmingCharacters(in: .whitespaces),
-                              name: name.trimmingCharacters(in: .whitespaces),
-                              version: version.trimmingCharacters(in: .whitespaces))
+                              bundleId: changed(bundleId, original.bundleId),
+                              name: changed(name, original.name),
+                              version: changed(version, original.version))
         Task.detached {
             let r = Signer.run(req)
             try? FileManager.default.removeItem(at: ipa)

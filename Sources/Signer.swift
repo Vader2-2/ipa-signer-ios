@@ -77,6 +77,29 @@ enum Signer {
     }
 }
 
+struct AppInfo: Equatable {
+    var bundleId = ""
+    var name = ""
+    var version = ""
+
+    /// Reads bundle ID, display name and version from the IPA's main Info.plist.
+    static func read(from ipa: URL) -> AppInfo? {
+        var buf: UnsafeMutablePointer<UInt8>?
+        var len = 0
+        guard ipa_read_info_plist(ipa.path, &buf, &len) == 0, let buf else { return nil }
+        let data = Data(bytes: buf, count: len)
+        free(buf)
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        func s(_ k: String) -> String { (plist[k] as? String) ?? "" }
+        var info = AppInfo()
+        info.bundleId = s("CFBundleIdentifier")
+        info.name = [s("CFBundleDisplayName"), s("CFBundleName")].first { !$0.isEmpty } ?? ""
+        info.version = [s("CFBundleShortVersionString"), s("CFBundleVersion")].first { !$0.isEmpty } ?? ""
+        return info
+    }
+}
+
 enum Keychain {
     private static let account = "p12-password"
     static func save(_ s: String) {
