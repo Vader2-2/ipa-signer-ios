@@ -319,7 +319,6 @@ struct ContentView: View {
                 bundleId = info.bundleId
                 name = info.name
                 version = info.version
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { showOptions = true }
             }
         } catch {
             self.error = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)"
