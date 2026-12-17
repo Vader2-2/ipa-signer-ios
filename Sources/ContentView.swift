@@ -50,6 +50,7 @@ struct ContentView: View {
     @State private var original = AppInfo()
     @State private var iconItem: PhotosPickerItem?
     @State private var icon: UIImage?
+    @State private var signedWith: String?
     @State private var showLog = false
     @State private var busy = false
     @State private var result: SignResult?
@@ -59,6 +60,9 @@ struct ContentView: View {
     private var hasApp: Bool { names[.ipa] != nil }
     private var hasIdentity: Bool { names[.cert] != nil && names[.prov] != nil }
     private var ready: Bool { hasApp && hasIdentity && !busy }
+    private var customKey: String { [bundleId, name, version, icon.map { "\(ObjectIdentifier($0).hashValue)" } ?? "-"].joined(separator: "\u{1}") }
+    /// True after a successful sign when something in Customize was edited since.
+    private var customChanged: Bool { result?.ok == true && signedWith != nil && signedWith != customKey }
     private var step: Int { result?.ok == true ? 3 : (hasApp && hasIdentity ? 2 : (hasApp || hasIdentity ? 1 : 0)) }
 
     var body: some View {
@@ -171,7 +175,24 @@ struct ContentView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+
+            if customChanged {
+                Button(action: sign) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text("Re-sign with changes").font(.headline)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(Theme.accent, in: Capsule())
+                    .shadow(color: Theme.violet.opacity(0.5), radius: 12, y: 4)
+                }
+                .buttonStyle(PressStyle())
+                .disabled(!ready)
+                .transition(.scale(scale: 0.95).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: customChanged)
         .onChange(of: iconItem) { item in
             guard let item else { return }
             Task {
@@ -419,14 +440,17 @@ struct ContentView: View {
                               name: changed(name, original.name),
                               version: changed(version, original.version),
                               icon: icon.flatMap(iconPNG))
+        let keep = dest(.ipa)
+        let key = customKey
         Task.detached {
             let r = Signer.run(req)
-            try? FileManager.default.removeItem(at: ipa)
+            // Keep the original IPA so it can be re-signed with new settings
+            try? FileManager.default.moveItem(at: ipa, to: keep)
             await MainActor.run {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
                     result = r
                     busy = false
-                    names[.ipa] = nil
+                    signedWith = key
                 }
                 UINotificationFeedbackGenerator().notificationOccurred(r.ok ? .success : .error)
                 // Go straight to the install prompt once signing succeeds
