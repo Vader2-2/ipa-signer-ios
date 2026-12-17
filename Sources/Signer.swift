@@ -4,6 +4,7 @@ import Security
 struct SignRequest {
     var ipa: URL, p12: URL, prov: URL
     var password: String, bundleId: String, name: String, version: String
+    var icon: URL? = nil
 }
 
 struct SignResult {
@@ -41,6 +42,7 @@ enum Signer {
         if !r.bundleId.isEmpty { args += ["-b", r.bundleId] }
         if !r.name.isEmpty { args += ["-n", r.name] }
         if !r.version.isEmpty { args += ["-r", r.version] }
+        if let icon = r.icon { args += ["-I", icon.path] }
         args.append(r.ipa.path)
 
         let logPath = tmp.appendingPathComponent("log.txt").path

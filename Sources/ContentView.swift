@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // MARK: - Theme
 
@@ -47,6 +48,8 @@ struct ContentView: View {
     @State private var version = ""
     @State private var showOptions = false
     @State private var original = AppInfo()
+    @State private var iconItem: PhotosPickerItem?
+    @State private var icon: UIImage?
     @State private var showLog = false
     @State private var busy = false
     @State private var result: SignResult?
@@ -161,6 +164,7 @@ struct ContentView: View {
 
             if showOptions {
                 VStack(spacing: 10) {
+                    iconRow
                     GlassField(icon: "number", placeholder: "Bundle ID", text: $bundleId)
                     GlassField(icon: "textformat", placeholder: "Display name", text: $name)
                     GlassField(icon: "tag", placeholder: "Version", text: $version)
@@ -168,6 +172,76 @@ struct ContentView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .onChange(of: iconItem) { item in
+            guard let item else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                await MainActor.run {
+                    if let data, let img = UIImage(data: data) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { icon = img }
+                    } else {
+                        error = "Couldn't load that image. Try another one."
+                    }
+                    iconItem = nil
+                }
+            }
+        }
+    }
+
+    private var iconRow: some View {
+        HStack(spacing: 12) {
+            PhotosPicker(selection: $iconItem, matching: .images) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        if let icon {
+                            Image(uiImage: icon).resizable().scaledToFill()
+                        } else {
+                            Color.white.opacity(0.06)
+                            Image(systemName: "photo.badge.plus").font(.system(size: 18))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                    }
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.white.opacity(0.12)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("App icon").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        Text(icon == nil ? "Tap to choose from Photos" : "Tap to change")
+                            .font(.caption).foregroundStyle(.white.opacity(0.45))
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if icon != nil {
+                Button {
+                    withAnimation { icon = nil }
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 20)).foregroundStyle(.white.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08)))
+    }
+
+    /// Square, opaque 1024px PNG for zsign's -I option.
+    private func iconPNG(_ img: UIImage) -> URL? {
+        let side: CGFloat = 1024
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let data = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { _ in
+            let s = img.size
+            let k = max(side / s.width, side / s.height) // aspect-fill, centered
+            let w = s.width * k, h = s.height * k
+            img.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+        }
+        let url = Signer.inputs.appendingPathComponent("icon.png")
+        return (try? data.write(to: url)) != nil ? url : nil
     }
 
     private var signButton: some View {
@@ -319,6 +393,7 @@ struct ContentView: View {
                 bundleId = info.bundleId
                 name = info.name
                 version = info.version
+                icon = nil // a custom icon belongs to the previous app
             }
         } catch {
             self.error = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)"
@@ -342,7 +417,8 @@ struct ContentView: View {
         let req = SignRequest(ipa: ipa, p12: dest(.cert), prov: dest(.prov), password: password,
                               bundleId: changed(bundleId, original.bundleId),
                               name: changed(name, original.name),
-                              version: changed(version, original.version))
+                              version: changed(version, original.version),
+                              icon: icon.flatMap(iconPNG))
         Task.detached {
             let r = Signer.run(req)
             try? FileManager.default.removeItem(at: ipa)
